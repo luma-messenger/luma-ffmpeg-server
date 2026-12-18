@@ -23,14 +23,12 @@ app.post('/compress', upload.single('video'), (req, res) => {
   const inputPath = req.file.path;
   const outputPath = `${inputPath}_out.mp4`;
 
-  // Экономия RAM (< 150 МБ) специально для 512 МБ Render (rc-lookahead=10, ref=1, bframes=0)
+  // Универсальный фильтр: корректно сжимает и горизонтальные (16:9), и вертикальные (9:16) видео без кода 255
   const ffmpegArgs = [
     '-y',
     '-threads', '1',
-    '-probesize', '10M',
-    '-analyzeduration', '10M',
     '-i', inputPath,
-    '-vf', "scale='min(1280,iw)':-2,format=yuv420p",
+    '-vf', "scale='if(gt(iw,ih),min(1280,iw),-2)':'if(gt(iw,ih),-2,min(1280,ih))',format=yuv420p",
     '-c:v', 'libx264',
     '-preset', 'veryfast',
     '-x264-params', 'rc-lookahead=10:ref=1:bframes=0',
@@ -47,8 +45,9 @@ app.post('/compress', upload.single('video'), (req, res) => {
     fs.unlink(inputPath, () => {});
 
     if (err || !fs.existsSync(outputPath)) {
-      const errLines = (stderr || err?.message || '').split('\n').slice(-4).join(' ');
-      return res.status(500).json({ error: `Ошибка FFmpeg (${err?.signal || err?.code}): ${errLines}` });
+      const lines = (stderr || err?.message || '').split('\n').filter(l => l.trim() && !l.includes('frame='));
+      const realError = lines.slice(-3).join(' | ');
+      return res.status(500).json({ error: `Ошибка FFmpeg (${err?.code}): ${realError}` });
     }
 
     res.sendFile(path.resolve(outputPath), () => {
