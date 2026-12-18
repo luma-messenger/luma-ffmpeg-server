@@ -10,7 +10,7 @@ app.use(cors());
 
 const upload = multer({
   dest: '/tmp/',
-  limits: { fileSize: 300 * 1024 * 1024 } // принимаем исходники до 300 МБ
+  limits: { fileSize: 250 * 1024 * 1024 }
 });
 
 app.get('/', (req, res) => {
@@ -23,29 +23,27 @@ app.post('/compress', upload.single('video'), (req, res) => {
   const inputPath = req.file.path;
   const outputPath = `${inputPath}_out.mp4`;
 
-  // Профессиональные настройки YouTube (кристальная чёткость без мыла и ореолов)
+  // Оптимизировано под 512 МБ RAM Render: высокая чёткость без переполнения памяти
   const ffmpegArgs = [
     '-y',
+    '-threads', '2',
     '-i', inputPath,
     '-vf', "scale='min(1280,iw)':-2:flags=lanczos",
     '-c:v', 'libx264',
-    '-preset', 'fast',
+    '-preset', 'veryfast',
     '-tune', 'film',
     '-profile:v', 'high',
-    '-level', '4.1',
     '-pix_fmt', 'yuv420p',
-    '-crf', '20',
-    '-maxrate', '4200k',
-    '-bufsize', '8400k',
-    '-deblock', '-1:-1',
+    '-crf', '21',
+    '-maxrate', '3500k',
+    '-bufsize', '5000k',
     '-c:a', 'aac',
-    '-b:a', '160k',
+    '-b:a', '128k',
     '-movflags', '+faststart',
     outputPath
   ];
 
-  execFile('ffmpeg', ffmpegArgs, (err) => {
-    // Удаляем исходный тяжёлый файл сразу после кодирования
+  execFile('ffmpeg', ffmpegArgs, { timeout: 180000 }, (err) => {
     fs.unlink(inputPath, () => {});
 
     if (err || !fs.existsSync(outputPath)) {
@@ -53,7 +51,6 @@ app.post('/compress', upload.single('video'), (req, res) => {
     }
 
     res.sendFile(path.resolve(outputPath), () => {
-      // Удаляем сжатый файл с сервера сразу после отправки клиенту
       fs.unlink(outputPath, () => {});
     });
   });
