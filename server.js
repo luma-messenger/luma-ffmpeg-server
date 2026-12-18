@@ -10,7 +10,7 @@ app.use(cors());
 
 const upload = multer({
   dest: '/tmp/',
-  limits: { fileSize: 200 * 1024 * 1024 }
+  limits: { fileSize: 150 * 1024 * 1024 }
 });
 
 app.get('/', (req, res) => {
@@ -23,18 +23,20 @@ app.post('/compress', upload.single('video'), (req, res) => {
   const inputPath = req.file.path;
   const outputPath = `${inputPath}_out.mp4`;
 
-  // Минимальный расход RAM (< 200 МБ) для бесплатного Render + поддержка HDR/iPhone видео
+  // Экономия RAM (< 150 МБ) специально для 512 МБ Render (rc-lookahead=10, ref=1, bframes=0)
   const ffmpegArgs = [
     '-y',
     '-threads', '1',
+    '-probesize', '10M',
+    '-analyzeduration', '10M',
     '-i', inputPath,
     '-vf', "scale='min(1280,iw)':-2,format=yuv420p",
     '-c:v', 'libx264',
-    '-preset', 'superfast',
-    '-crf', '22',
+    '-preset', 'veryfast',
+    '-x264-params', 'rc-lookahead=10:ref=1:bframes=0',
+    '-crf', '21',
     '-maxrate', '3200k',
     '-bufsize', '4000k',
-    '-max_muxing_queue_size', '512',
     '-c:a', 'aac',
     '-b:a', '128k',
     '-movflags', '+faststart',
@@ -46,8 +48,7 @@ app.post('/compress', upload.single('video'), (req, res) => {
 
     if (err || !fs.existsSync(outputPath)) {
       const errLines = (stderr || err?.message || '').split('\n').slice(-4).join(' ');
-      console.error('FFmpeg error:', errLines);
-      return res.status(500).json({ error: `Ошибка FFmpeg: ${errLines}` });
+      return res.status(500).json({ error: `Ошибка FFmpeg (${err?.signal || err?.code}): ${errLines}` });
     }
 
     res.sendFile(path.resolve(outputPath), () => {
