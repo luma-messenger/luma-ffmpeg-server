@@ -10,7 +10,7 @@ app.use(cors());
 
 const upload = multer({
   dest: '/tmp/',
-  limits: { fileSize: 250 * 1024 * 1024 }
+  limits: { fileSize: 200 * 1024 * 1024 }
 });
 
 app.get('/', (req, res) => {
@@ -23,30 +23,31 @@ app.post('/compress', upload.single('video'), (req, res) => {
   const inputPath = req.file.path;
   const outputPath = `${inputPath}_out.mp4`;
 
- // Оптимизировано под 0.1 vCPU и 512 МБ RAM Render: кодирует в 4 раза быстрее без потери резкости
+  // Минимальный расход RAM (< 200 МБ) для бесплатного Render + поддержка HDR/iPhone видео
   const ffmpegArgs = [
     '-y',
-    '-threads', '2',
+    '-threads', '1',
     '-i', inputPath,
-    '-vf', "scale='min(1280,iw)':-2",
+    '-vf', "scale='min(1280,iw)':-2,format=yuv420p",
     '-c:v', 'libx264',
     '-preset', 'superfast',
-    '-tune', 'film',
-    '-crf', '21',
-    '-maxrate', '3500k',
-    '-bufsize', '5000k',
-    '-pix_fmt', 'yuv420p',
+    '-crf', '22',
+    '-maxrate', '3200k',
+    '-bufsize', '4000k',
+    '-max_muxing_queue_size', '512',
     '-c:a', 'aac',
     '-b:a', '128k',
     '-movflags', '+faststart',
     outputPath
   ];
 
-  execFile('ffmpeg', ffmpegArgs, { timeout: 180000 }, (err) => {
+  execFile('ffmpeg', ffmpegArgs, { timeout: 240000, maxBuffer: 1024 * 1024 * 10 }, (err, stdout, stderr) => {
     fs.unlink(inputPath, () => {});
 
     if (err || !fs.existsSync(outputPath)) {
-      return res.status(500).json({ error: 'Ошибка сжатия на сервере' });
+      const errLines = (stderr || err?.message || '').split('\n').slice(-4).join(' ');
+      console.error('FFmpeg error:', errLines);
+      return res.status(500).json({ error: `Ошибка FFmpeg: ${errLines}` });
     }
 
     res.sendFile(path.resolve(outputPath), () => {
